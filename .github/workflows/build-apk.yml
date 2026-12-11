@@ -19,6 +19,16 @@ jobs:
         java-version: '17'
         distribution: 'temurin'
 
+    - name: Ensure NDK and CMake
+      run: |
+        SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+        SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+        if [ ! -x "$SDKMGR" ]; then
+          SDKMGR="$(find "$SDK_ROOT" -name sdkmanager -type f | head -n1)"
+        fi
+        yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+        "$SDKMGR" --install "ndk;26.1.10909125" "cmake;3.22.1"
+
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
       with:
