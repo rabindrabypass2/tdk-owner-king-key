@@ -5,22 +5,44 @@ plugins {
 android {
     namespace 'com.tdkowner.kingkey'
     compileSdk 34
+    ndkVersion '26.1.10909125'
 
     defaultConfig {
         applicationId "com.tdkowner.kingkey"
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
+    }
+
+    signingConfigs {
+        tdkSign {
+            storeFile file("tdk_release.jks")
+            storePassword "tdk#Pass9911"
+            keyAlias "tdkkey"
+            keyPassword "tdk#Pass9911"
+        }
     }
 
     buildTypes {
         debug {
             minifyEnabled false
+            signingConfig signingConfigs.tdkSign
         }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.tdkSign
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.22.1"
         }
     }
 
