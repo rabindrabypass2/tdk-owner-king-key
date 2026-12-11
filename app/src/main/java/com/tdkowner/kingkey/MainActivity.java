@@ -1,12 +1,10 @@
 package com.tdkowner.kingkey;
 
 import android.annotation.SuppressLint;
-import android.app.Dialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -15,11 +13,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.animation.AlphaAnimation;
-import android.view.animation.Animation;
 import android.webkit.CookieManager;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
@@ -30,12 +25,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.TextView;
-import android.widget.Toast;
 
+import androidx.annotation.Keep;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -51,38 +44,10 @@ import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String TARGET_URL = "https://monteolympus.com/s/king_cheats-register_update";
-    private static final String[] TELEGRAM_CHANNEL_URLS = new String[]{
-            "https://t.me/+je8LFvrUFOczZWU9",
-            "https://t.me/+U_0KMjw71VIzNmFl",
-            "https://t.me/+ishNocXb_sw2OTU1"
-    };
-
-    // Thin remote bookmarklet loader only — main script remains server-side on the worker
-    private static final String BYPASS_SCRIPT =
-            "(()=>{" +
-            "  try {" +
-            "    var t=(document.title||'').toLowerCase();" +
-            "    var b=document.body?(document.body.innerText||''):'';" +
-            "    if(t.indexOf('just a moment')!==-1||b.indexOf('Performing security verification')!==-1||document.querySelector('#challenge-form'))return;" +
-            "    if(document.querySelector('script[src*=\"tdkowner.rabindrabypass3.workers.dev\"]'))return;" +
-            "    var s=document.createElement('script');" +
-            "    s.src='https://tdkowner.rabindrabypass3.workers.dev/?host='+encodeURIComponent(location.hostname);" +
-            "    (document.head||document.documentElement).appendChild(s);" +
-            "  } catch(err) {}" +
-            "})();";
-
     private WebView webView;
     private ProgressBar progressBar;
     private LinearLayout lockOverlay;
-    private Dialog gateDialog;
-    private TextView tvDialogTitle;
-    private Button[] joinButtons;
-    private Button btnDialogUnlock;
-    private Button btnDialogExit;
 
-    private final boolean[] hasClickedJoin = new boolean[TELEGRAM_CHANNEL_URLS.length];
-    private boolean isUnlocked = false;
     private boolean awaitingTelegramReturn = false;
     private String chromeSpoofJs = "";
     private boolean mainFrameError = false;
@@ -99,16 +64,9 @@ public class MainActivity extends AppCompatActivity {
         progressBar = findViewById(R.id.progressBar);
         lockOverlay = findViewById(R.id.lockOverlay);
 
-        resetGateState();
+        NativeGate.nReset();
         setupWebView();
-        showMandatoryTelegramDialog();
-    }
-
-    private void resetGateState() {
-        isUnlocked = false;
-        for (int i = 0; i < hasClickedJoin.length; i++) {
-            hasClickedJoin[i] = false;
-        }
+        showGateLocked();
     }
 
     @Override
@@ -120,14 +78,14 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onRestart() {
         super.onRestart();
-        if (!awaitingTelegramReturn && isUnlocked) {
-            resetGateState();
+        if (!awaitingTelegramReturn && NativeGate.nOk()) {
+            NativeGate.nReset();
             cancelPendingInject();
             if (webView != null) {
                 webView.stopLoading();
                 webView.loadUrl("about:blank");
             }
-            showMandatoryTelegramDialog();
+            showGateLocked();
         }
     }
 
@@ -137,6 +95,16 @@ public class MainActivity extends AppCompatActivity {
         if (hasFocus) {
             enableFullscreen();
         }
+    }
+
+    private void showGateLocked() {
+        if (webView != null) {
+            webView.setVisibility(View.GONE);
+        }
+        if (lockOverlay != null) {
+            lockOverlay.setVisibility(View.VISIBLE);
+        }
+        NativeGate.nShow(this);
     }
 
     private void enableFullscreen() {
@@ -155,143 +123,45 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void showMandatoryTelegramDialog() {
-        isUnlocked = false;
-        if (webView != null) {
-            webView.setVisibility(View.GONE);
-        }
-        if (lockOverlay != null) {
-            lockOverlay.setVisibility(View.VISIBLE);
-        }
-        if (gateDialog != null && gateDialog.isShowing()) {
-            return;
-        }
+    @Keep
+    public View.OnClickListener makeActionClickListener(final int actionCode) {
+        return v -> NativeGate.nAct(MainActivity.this, actionCode);
+    }
 
-        gateDialog = new Dialog(this);
-        gateDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        gateDialog.setContentView(R.layout.dialog_telegram_gate);
-        gateDialog.setCancelable(false);
-        gateDialog.setCanceledOnTouchOutside(false);
-
-        Window dialogWindow = gateDialog.getWindow();
-        if (dialogWindow != null) {
-            dialogWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88);
-            dialogWindow.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-
-        tvDialogTitle = gateDialog.findViewById(R.id.tvDialogTitle);
-        joinButtons = new Button[]{
-                gateDialog.findViewById(R.id.btnDialogJoin1),
-                gateDialog.findViewById(R.id.btnDialogJoin2),
-                gateDialog.findViewById(R.id.btnDialogJoin3)
-        };
-        btnDialogUnlock = gateDialog.findViewById(R.id.btnDialogUnlock);
-        btnDialogExit = gateDialog.findViewById(R.id.btnDialogExit);
-
-        startTitleBlinkAnimation();
-        updateUnlockButtonState();
-
-        for (int i = 0; i < joinButtons.length; i++) {
-            final int idx = i;
-            if (joinButtons[idx] != null) {
-                joinButtons[idx].setOnClickListener(v -> openTelegramChannel(idx));
-            }
-        }
-
-        btnDialogUnlock.setOnClickListener(v -> {
-            int missing = firstUnjoinedIndex();
-            if (missing == -1) {
-                unlockAndLoadApp();
-            } else {
-                Toast.makeText(MainActivity.this, "Please join Telegram Channel " + (missing + 1) + " first!", Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        btnDialogExit.setOnClickListener(v -> {
-            dismissGateDialog();
-            finishAffinity();
-        });
-
-        gateDialog.setOnKeyListener((DialogInterface dialog, int keyCode, KeyEvent event) -> {
+    @Keep
+    public DialogInterface.OnKeyListener makeBackKeyListener() {
+        return (dialog, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
-                dismissGateDialog();
-                finishAffinity();
+                NativeGate.nBack(MainActivity.this);
                 return true;
             }
             return false;
-        });
-
-        gateDialog.show();
+        };
     }
 
-    private int firstUnjoinedIndex() {
-        for (int i = 0; i < hasClickedJoin.length; i++) {
-            if (!hasClickedJoin[i]) return i;
-        }
-        return -1;
-    }
-
-    private void startTitleBlinkAnimation() {
-        if (tvDialogTitle == null) return;
-        tvDialogTitle.clearAnimation();
-        AlphaAnimation blink = new AlphaAnimation(1.0f, 0.15f);
-        blink.setDuration(550);
-        blink.setRepeatMode(Animation.REVERSE);
-        blink.setRepeatCount(Animation.INFINITE);
-        tvDialogTitle.startAnimation(blink);
-    }
-
-    private void dismissGateDialog() {
-        if (tvDialogTitle != null) {
-            tvDialogTitle.clearAnimation();
-        }
-        if (gateDialog != null && gateDialog.isShowing()) {
-            try {
-                gateDialog.dismiss();
-            } catch (Exception ignored) {}
-        }
-    }
-
-    private void updateUnlockButtonState() {
-        if (btnDialogUnlock == null) return;
-        boolean ready = firstUnjoinedIndex() == -1;
-        btnDialogUnlock.setAlpha(ready ? 1.0f : 0.45f);
-        btnDialogUnlock.setText(ready ? "Unlock App Now" : "I Have Joined All 3 (Unlock)");
-    }
-
-    private void openTelegramChannel(int idx) {
-        if (idx < 0 || idx >= TELEGRAM_CHANNEL_URLS.length) return;
+    @Keep
+    public boolean openExternalUrl(String url) {
+        if (url == null || url.isEmpty()) return false;
         try {
             awaitingTelegramReturn = true;
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM_CHANNEL_URLS[idx]));
-            startActivity(intent);
-            hasClickedJoin[idx] = true;
-            if (joinButtons != null && joinButtons[idx] != null) {
-                joinButtons[idx].setText("Channel " + (idx + 1) + " Opened");
-            }
-            updateUnlockButtonState();
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            return true;
         } catch (Exception e) {
             awaitingTelegramReturn = false;
-            Toast.makeText(this, "Install Telegram or browser to join channel!", Toast.LENGTH_LONG).show();
+            return false;
         }
     }
 
-    private void unlockAndLoadApp() {
-        if (firstUnjoinedIndex() != -1) {
-            return;
-        }
-        isUnlocked = true;
-        dismissGateDialog();
+    @Keep
+    public void onGateUnlocked(String targetUrl) {
         enableFullscreen();
         if (lockOverlay != null) {
             lockOverlay.setVisibility(View.GONE);
         }
-        if (webView != null) {
+        if (webView != null && targetUrl != null && !targetUrl.isEmpty()) {
             webView.setVisibility(View.VISIBLE);
-            webView.loadUrl(TARGET_URL);
+            webView.loadUrl(targetUrl);
         }
-        Toast.makeText(this, "Access Unlocked! Loading...", Toast.LENGTH_SHORT).show();
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -334,7 +204,7 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
-                if (!isUnlocked || resultMsg == null || view == null) return false;
+                if (!NativeGate.nOk() || resultMsg == null || view == null) return false;
                 final WebView tempWebView = new WebView(view.getContext());
                 final boolean[] handled = new boolean[]{false};
                 tempWebView.setWebViewClient(new WebViewClient() {
@@ -372,7 +242,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
-                if (!isUnlocked) return;
+                if (!NativeGate.nOk()) return;
                 if (newProgress < 100) {
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.setProgress(newProgress);
@@ -415,7 +285,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                if (!isUnlocked) {
+                if (!NativeGate.nOk()) {
                     view.stopLoading();
                     return;
                 }
@@ -431,14 +301,14 @@ public class MainActivity extends AppCompatActivity {
             public void onPageFinished(WebView view, String url) {
                 progressBar.setVisibility(View.GONE);
                 cancelPendingInject();
-                if (!isUnlocked || url == null || "about:blank".equals(url) || mainFrameError) {
+                if (!NativeGate.nOk() || url == null || "about:blank".equals(url) || mainFrameError) {
                     return;
                 }
                 injectChromeSpoof(view);
                 injectBypassScript();
                 final String finishedUrl = url;
                 pendingInjectRunnable = () -> {
-                    if (!isUnlocked || webView == null || mainFrameError) return;
+                    if (!NativeGate.nOk() || webView == null || mainFrameError) return;
                     String cur = webView.getUrl();
                     if (cur != null && cur.equals(finishedUrl)) {
                         injectBypassScript();
@@ -532,7 +402,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean handleNavigation(WebView view, String url) {
-        if (!isUnlocked || url == null || url.isEmpty() || isKnownRogueAdUrl(url)) {
+        if (!NativeGate.nOk() || url == null || url.isEmpty() || isKnownRogueAdUrl(url)) {
             return true;
         }
         String lower = url.toLowerCase(Locale.ROOT);
@@ -569,30 +439,32 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handlePopupUrl(String url) {
-        if (!isUnlocked || webView == null || url == null || url.isEmpty()) return;
+        if (!NativeGate.nOk() || webView == null || url == null || url.isEmpty()) return;
         if (!handleNavigation(webView, url)) {
             webView.loadUrl(url);
         }
     }
 
     private void injectBypassScript() {
-        if (!isUnlocked || webView == null) return;
-        webView.evaluateJavascript(BYPASS_SCRIPT, null);
+        if (!NativeGate.nOk() || webView == null) return;
+        String js = NativeGate.nJs(this);
+        if (js != null && !js.isEmpty()) {
+            webView.evaluateJavascript(js, null);
+        }
     }
 
     @Override
     protected void onDestroy() {
         cancelPendingInject();
         handler.removeCallbacksAndMessages(null);
-        dismissGateDialog();
+        NativeGate.nReset();
         super.onDestroy();
     }
 
     @Override
     public void onBackPressed() {
-        if (!isUnlocked) {
-            dismissGateDialog();
-            finishAffinity();
+        if (!NativeGate.nOk()) {
+            NativeGate.nBack(this);
             return;
         }
         if (webView != null && webView.canGoBack()) {
